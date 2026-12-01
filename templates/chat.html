@@ -1,0 +1,426 @@
+
+{% extends "base.html" %}
+
+{% block title %}Messages · CHATZ{% endblock %}
+
+{% block head %}
+<meta name="csrf-token" content="{{ csrf_token }}">
+{% endblock %}
+
+{% block content %}
+
+<div class="app-shell" id="app"
+     data-me="{{ user.id }}"
+     data-me-name="{{ user.display_name }}">
+
+    <!-- LEFT ICON RAIL -->
+
+    <aside class="nav-rail">
+
+        <a class="rail-brand" href="{{ url_for('chat') }}">
+            <span class="brand-mark">c</span>
+        </a>
+
+        <div class="rail-divider"></div>
+
+        <button class="rail-button active" type="button"
+                data-view="all" title="All chats">
+            <span class="rail-icon">▤</span>
+        </button>
+
+        <button class="rail-button" type="button"
+                data-view="friends" title="People">
+            <span class="rail-icon">♧</span>
+        </button>
+
+        <button class="rail-button" type="button"
+                data-view="groups" title="Groups">
+            <span class="rail-icon">◫</span>
+        </button>
+
+        <div class="rail-spacer"></div>
+
+        <button class="rail-button" id="themeBtn"
+                type="button" title="Toggle theme">
+            <span class="rail-icon">◐</span>
+        </button>
+
+        <div class="rail-user">
+            {{ user.display_name[:1]|upper }}
+        </div>
+
+    </aside>
+
+
+    <!-- CONTACT SIDEBAR -->
+
+    <aside class="chat-list-panel">
+
+        <div class="list-top">
+
+            <div>
+                <div class="panel-eyebrow">YOUR WORKSPACE</div>
+                <h1>Messages<span class="live-dot"></span></h1>
+            </div>
+
+            <button class="square-button" id="newChatBtn"
+                    type="button" title="Find a person">
+                ＋
+            </button>
+
+        </div>
+
+
+        <div class="search-box">
+
+            <span class="search-symbol">⌕</span>
+
+            <input
+                id="userSearch"
+                type="search"
+                placeholder="Search people..."
+                autocomplete="off"
+            >
+
+            <kbd>/</kbd>
+
+        </div>
+
+
+        <div class="list-tabs">
+
+            <button class="list-tab active"
+                    type="button" data-view="all">
+                All chats
+            </button>
+
+            <button class="list-tab"
+                    type="button" data-view="friends">
+                People
+            </button>
+
+        </div>
+
+
+        <div class="contacts-heading">
+            <span id="contactsTitle">YOUR PEOPLE</span>
+            <span>{{ users|length }}</span>
+        </div>
+
+
+        <div class="user-list" id="userList">
+
+            {% for person in users %}
+
+            <button class="user-item"
+                    type="button"
+                    data-id="{{ person.id }}"
+                    data-name="{{ person.display_name|lower }}"
+                    data-display="{{ person.display_name }}"
+                    data-username="{{ person.username }}">
+
+                <span class="avatar">
+                    {{ person.display_name[:1]|upper }}
+                </span>
+
+                <span class="user-meta">
+
+                    <b>{{ person.display_name }}</b>
+
+                    <small>@{{ person.username }}</small>
+
+                </span>
+
+                <i class="presence-dot"></i>
+
+            </button>
+
+            {% else %}
+
+            <div class="empty-users">
+
+                <span class="empty-icon">✳</span>
+
+                <b>No contacts yet</b>
+
+                <p>
+                    Create another account in a second browser
+                    to test live messaging.
+                </p>
+
+            </div>
+
+            {% endfor %}
+
+        </div>
+
+
+        <div class="groups-placeholder" id="groupsView" hidden>
+
+            <div class="empty-icon">◫</div>
+
+            <b>Group chats are coming later</b>
+
+            <p>
+                CHATZ currently supports private one-to-one conversations.
+            </p>
+
+        </div>
+
+
+        <!-- CURRENT ACCOUNT -->
+
+        <div class="sidebar-account">
+
+            <div class="account-avatar">
+                {{ user.display_name[:1]|upper }}
+            </div>
+
+            <div class="user-meta">
+
+                <b id="myDisplayName">{{ user.display_name }}</b>
+
+                <small>@{{ user.username }}</small>
+
+            </div>
+
+            <button class="more-button" id="profileBtn"
+                    type="button" title="Edit display name">
+                ···
+            </button>
+
+            <form method="POST" action="{{ url_for('logout') }}">
+
+                <input type="hidden"
+                       name="csrf_token"
+                       value="{{ csrf_token }}">
+
+                <button class="logout-button"
+                        type="submit" title="Sign out">
+                    ↗
+                </button>
+
+            </form>
+
+        </div>
+
+    </aside>
+
+
+    <!-- MAIN CHAT -->
+
+    <main class="chat-main">
+
+        <header class="chat-header">
+
+            <div class="chat-person">
+
+                <div class="avatar large" id="activeAvatar">C</div>
+
+                <div class="header-person-copy">
+
+                    <h2 id="activeName">Your conversations</h2>
+
+                    <p id="activeStatus">
+                        Select someone to start chatting
+                    </p>
+
+                </div>
+
+            </div>
+
+
+            <div class="header-right">
+
+                <span class="privacy-label">
+                    <span>✦</span> PRIVATE SPACE
+                </span>
+
+                <button class="square-button mobile-theme"
+                        id="themeBtnMobile" type="button">
+                    ◐
+                </button>
+
+            </div>
+
+        </header>
+
+
+        <section class="messages" id="messages" aria-live="polite">
+
+            <div class="welcome" id="welcome">
+
+                <div class="welcome-symbol">✳</div>
+
+                <span class="eyebrow">WELCOME TO CHATZ</span>
+
+                <h2>
+                    Good conversations<br>
+                    start with <span>hello.</span>
+                </h2>
+
+                <p>
+                    Choose someone from your people list
+                    to start a conversation.
+                </p>
+
+            </div>
+
+        </section>
+
+
+        <div class="typing-line" id="typingLine"
+             aria-live="polite"></div>
+
+
+        <form class="composer" id="composer">
+
+            <input
+                id="messageInput"
+                maxlength="4000"
+                placeholder="Choose a person to start writing..."
+                autocomplete="off"
+                disabled
+            >
+
+            <button class="send-btn"
+                    id="sendBtn"
+                    type="submit"
+                    disabled>
+                ↑
+            </button>
+
+            <div class="composer-hint">
+                ENTER TO SEND <span>·</span> SHIFT + ENTER FOR NEW LINE
+            </div>
+
+        </form>
+
+    </main>
+
+
+    <!-- RIGHT DETAILS PANEL -->
+
+    <aside class="profile-panel">
+
+        <div class="profile-panel-top">
+            <span>DETAILS</span>
+            <span class="detail-dots">···</span>
+        </div>
+
+        <div class="profile-empty" id="profileEmpty">
+
+            <div class="profile-empty-mark">◌</div>
+
+            <b>Conversation details</b>
+
+            <p>
+                Select a person to see their profile information here.
+            </p>
+
+        </div>
+
+
+        <div class="contact-profile" id="contactProfile" hidden>
+
+            <div class="profile-avatar" id="profileAvatar">?</div>
+
+            <h3 id="profileName">Contact name</h3>
+
+            <p id="profileUsername">@username</p>
+
+            <div class="profile-status">
+
+                <i class="presence-dot" id="profilePresence"></i>
+
+                <span id="profileStatus">Offline</span>
+
+            </div>
+
+            <div class="profile-divider"></div>
+
+            <div class="detail-label">CHATZ MEMBER</div>
+
+            <div class="detail-value">Direct conversation</div>
+
+        </div>
+
+
+        <div class="profile-footer">
+
+            <span class="footer-mark">c</span>
+
+            <span>CHATZ</span>
+
+            <small>YOUR SPACE TO CONNECT</small>
+
+        </div>
+
+    </aside>
+
+</div>
+
+
+<!-- EDIT PROFILE MODAL -->
+
+<div class="modal-backdrop" id="profileModal" hidden>
+
+    <section class="profile-modal"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="profileModalTitle">
+
+        <button class="modal-close"
+                id="closeProfileModal"
+                type="button">
+            ×
+        </button>
+
+        <span class="eyebrow">YOUR ACCOUNT</span>
+
+        <h2 id="profileModalTitle">Edit your profile</h2>
+
+        <p>Update the display name other people see.</p>
+
+        <label for="displayNameInput">Display name</label>
+
+        <input
+            id="displayNameInput"
+            maxlength="40"
+            minlength="2"
+            value="{{ user.display_name }}"
+        >
+
+        <div class="modal-actions">
+
+            <button class="secondary-button"
+                    id="cancelProfile" type="button">
+                Cancel
+            </button>
+
+            <button class="primary-btn modal-save"
+                    id="saveProfile" type="button">
+                Save changes
+            </button>
+
+        </div>
+
+        <div class="modal-message" id="profileMessage"></div>
+
+    </section>
+
+</div>
+
+
+<div class="toast" id="toast" role="status"></div>
+
+{% endblock %}
+
+
+{% block scripts %}
+
+<script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+
+<script src="{{ url_for('static', filename='js/chat.js') }}"></script>
+
+{% endblock %}

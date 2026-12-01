@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}Create account · CHATZ{% endblock %}
+
+{% block content %}
+
+<main class="auth-shell">
+
+    <section class="auth-story">
+
+        <a class="auth-brand" href="{{ url_for('home') }}">
+            <span class="brand-mark">c</span>
+            CHATZ
+        </a>
+
+        <div class="story-copy">
+
+            <span class="eyebrow">MAKE ROOM FOR GOOD CONVERSATIONS</span>
+
+            <h1>
+                Start with a<br>
+                <span>hello.</span>
+            </h1>
+
+            <p>
+                Create your space and connect with people on CHATZ.
+            </p>
+
+        </div>
+
+        <div class="story-footer">
+            <span class="story-orb"></span>
+            PRIVATE CONVERSATIONS · SIMPLE BY DESIGN
+        </div>
+
+    </section>
+
+    <section class="auth-panel">
+
+        <div class="auth-card">
+
+            <div class="auth-kicker">GET STARTED</div>
+
+            <h2>Create your account</h2>
+
+            <p class="auth-subtitle">
+                It only takes a moment to join.
+            </p>
+
+            <form class="auth-form" method="POST" action="{{ url_for('register') }}">
+
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+                <label for="display_name">Display name</label>
+
+                <input id="display_name" name="display_name" type="text" autocomplete="name"
+                    placeholder="How people will see you" required minlength="2" maxlength="40">
+
+                <label for="username">Username</label>
+
+                <input id="username" name="username" type="text" autocomplete="username" placeholder="Choose a username"
+                    required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+">
+
+                <small class="field-note">
+                    3–24 characters · letters, numbers and underscores
+                </small>
+
+                <label for="password">Password</label>
+
+                <input id="password" name="password" type="password" autocomplete="new-password"
+                    placeholder="At least 8 characters" required minlength="8">
+
+                <button class="primary-btn" type="submit">
+                    Create account <span>→</span>
+                </button>
+
+            </form>
+
+            <p class="auth-switch">
+                Already have an account?
+                <a href="{{ url_for('login') }}">Sign in</a>
+            </p>
+
+            <div class="auth-legal">
+                Your password is securely hashed before it is stored.
+            </div>
+
+        </div>
+
+    </section>
+
+</main>
+
+{% endblock %}

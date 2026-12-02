@@ -1,4 +1,3 @@
-
 {% extends "base.html" %}
 
 {% block title %}Sign in · CHATZ{% endblock %}
@@ -34,14 +33,12 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
                 <label for="username">Username</label>
-                <input id="username" name="username" type="text"
-                       autocomplete="username" placeholder="Your username"
-                       required maxlength="24">
+                <input id="username" name="username" type="text" autocomplete="username" placeholder="Your username"
+                    required maxlength="24">
 
                 <label for="password">Password</label>
-                <input id="password" name="password" type="password"
-                       autocomplete="current-password" placeholder="Your password"
-                       required>
+                <input id="password" name="password" type="password" autocomplete="current-password"
+                    placeholder="Your password" required>
 
                 <button class="primary-btn" type="submit">
                     Sign in <span>→</span>

@@ -130,10 +130,9 @@
 
     container.innerHTML = list.map(person => `
       <button
-        class="user-item ${
-          activeType === "user" && activeId === Number(person.id)
-            ? "selected" : ""
-        }"
+        class="user-item ${activeType === "user" && activeId === Number(person.id)
+        ? "selected" : ""
+      }"
         type="button"
         data-id="${Number(person.id)}"
         data-display="${escapeHTML(person.display_name)}"
@@ -253,9 +252,9 @@
 
     const time = message.created_at
       ? new Date(message.created_at).toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit"
-        })
+        hour: "2-digit",
+        minute: "2-digit"
+      })
       : "";
 
     row.innerHTML = `
@@ -338,10 +337,9 @@
 
     container.innerHTML = groups.map(group => `
       <button
-        class="group-item ${
-          activeType === "group" && activeId === Number(group.id)
-            ? "selected" : ""
-        }"
+        class="group-item ${activeType === "group" && activeId === Number(group.id)
+        ? "selected" : ""
+      }"
         type="button"
         data-id="${Number(group.id)}"
       >
@@ -422,7 +420,7 @@
 
     $("contactsTitle").textContent =
       showingGroups ? "YOUR GROUPS" :
-      view === "friends" ? "PEOPLE" : "YOUR PEOPLE";
+        view === "friends" ? "PEOPLE" : "YOUR PEOPLE";
 
     if (showingGroups) {
       loadGroups();

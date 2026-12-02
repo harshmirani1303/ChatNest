@@ -297,6 +297,39 @@ def login():
 
 
 # ==========================================
+# RESET ALL ACCOUNTS AND CHATS
+# ==========================================
+
+@app.post("/admin/reset-everything")
+def reset_everything():
+
+    admin_key = os.environ.get("RESET_ADMIN_KEY", "")
+    supplied_key = request.headers.get("X-Admin-Key", "")
+
+    if not admin_key or not supplied_key:
+        abort(403)
+
+    if not secrets.compare_digest(supplied_key, admin_key):
+        abort(403)
+
+    with closing(get_db()) as con:
+        con.execute("DELETE FROM messages")
+        con.execute("DELETE FROM users")
+        con.execute("""
+            DELETE FROM sqlite_sequence
+            WHERE name IN ('users', 'messages')
+        """)
+        con.commit()
+
+    online_sids.clear()
+
+    return jsonify({
+        "success": True,
+        "message": "All accounts and chats have been deleted."
+    })
+
+
+# ==========================================
 # LOGOUT
 # ==========================================
 

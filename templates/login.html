@@ -4,81 +4,48 @@
 {% block title %}Sign in · CHATZ{% endblock %}
 
 {% block content %}
-
 <main class="auth-shell">
 
     <section class="auth-story">
-
         <a class="auth-brand" href="{{ url_for('home') }}">
             <span class="brand-mark">c</span>
             CHATZ
         </a>
 
         <div class="story-copy">
-
             <span class="eyebrow">A CLEARER WAY TO CONNECT</span>
-
-            <h1>
-                Your people.<br>
-                <span>Your conversations.</span>
-            </h1>
-
-            <p>
-                A calm, focused space for the conversations that matter.
-            </p>
-
+            <h1>Your people.<br><span>Your conversations.</span></h1>
+            <p>A calm, focused space for the conversations that matter.</p>
         </div>
 
         <div class="story-footer">
             <span class="story-orb"></span>
             PRIVATE CONVERSATIONS · SIMPLE BY DESIGN
         </div>
-
     </section>
 
     <section class="auth-panel">
-
         <div class="auth-card">
-
             <div class="auth-kicker">WELCOME BACK</div>
-
             <h2>Sign in to CHATZ</h2>
-
-            <p class="auth-subtitle">
-                Enter your account details to continue.
-            </p>
+            <p class="auth-subtitle">Enter your account details to continue.</p>
 
             <form class="auth-form" method="POST" action="{{ url_for('login') }}">
-
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
                 <label for="username">Username</label>
-
-                <input
-                    id="username"
-                    name="username"
-                    type="text"
-                    autocomplete="username"
-                    placeholder="Your username"
-                    required
-                    maxlength="24"
-                >
+                <input id="username" name="username" type="text"
+                       autocomplete="username" placeholder="Your username"
+                       required maxlength="24">
 
                 <label for="password">Password</label>
-
-                <input
-                    id="password"
-                    name="password"
-                    type="password"
-                    autocomplete="current-password"
-                    placeholder="Your password"
-                    required
-                >
+                <input id="password" name="password" type="password"
+                       autocomplete="current-password" placeholder="Your password"
+                       required>
 
                 <button class="primary-btn" type="submit">
                     Sign in <span>→</span>
                 </button>
-
             </form>
 
             <p class="auth-switch">
@@ -89,11 +56,8 @@
             <div class="auth-legal">
                 By continuing, you agree to use CHATZ respectfully.
             </div>
-
         </div>
-
     </section>
 
 </main>
-
 {% endblock %}

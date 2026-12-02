@@ -1,5 +1,4 @@
-Flask
-Flask-SocketIO
-python-dotenv
-gunicorn
-simple-websocket
+Flask>=3.0,<4.0
+Flask-SocketIO>=5.3,<6.0
+gunicorn>=22.0
+simple-websocket>=1.0

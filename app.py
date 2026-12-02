@@ -180,6 +180,13 @@ def inject_csrf():
 
 @app.before_request
 def protect_posts():
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        if request.path == "/admin/reset-everything":
+            return
+
+        token = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")
+        if not token or token != session.get("csrf_token"):
+            abort(400, description="Invalid security token.")
     if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
         return
 

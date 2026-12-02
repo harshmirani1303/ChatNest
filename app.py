@@ -25,9 +25,6 @@ os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 app = Flask(__name__)
 
-# IMPORTANT:
-# Set SECRET_KEY in Render's Environment settings to a long,
-# random, private value. This fallback is for local development.
 app.config["SECRET_KEY"] = os.environ.get(
     "SECRET_KEY",
     "chatz-local-development-key-change-this-before-deployment"
@@ -180,34 +177,32 @@ def inject_csrf():
 
 @app.before_request
 def protect_posts():
-    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
-        if request.path == "/admin/reset-everything":
-            return
-
-        token = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")
-        if not token or token != session.get("csrf_token"):
-            abort(400, description="Invalid security token.")
-    if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
+    # The reset route uses its own private admin-key check.
+    # It does not use the normal browser CSRF token.
+    if request.path == "/admin/reset-everything":
         return
 
-    supplied = (
-        request.headers.get("X-CSRF-Token")
-        or request.form.get("csrf_token")
-    )
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        supplied = (
+            request.headers.get("X-CSRF-Token")
+            or request.form.get("csrf_token")
+        )
 
-    expected = session.get("csrf_token")
+        expected = session.get("csrf_token")
 
-    if (
-        not expected
-        or not supplied
-        or not secrets.compare_digest(str(supplied), str(expected))
-    ):
-        if request.path.startswith("/api/"):
-            return jsonify({
-                "error": "Security token expired. Refresh the page."
-            }), 400
+        if (
+            not expected
+            or not supplied
+            or not secrets.compare_digest(
+                str(supplied), str(expected)
+            )
+        ):
+            if request.path.startswith("/api/"):
+                return jsonify({
+                    "error": "Security token expired. Refresh the page."
+                }), 400
 
-        abort(400, description="Invalid security token.")
+            abort(400, description="Invalid security token.")
 
 
 def allowed_image(filename):
@@ -273,6 +268,67 @@ def notify_group_members(group_id):
             {"group_id": group_id},
             room=f"user_{member['user_id']}"
         )
+
+
+# ---------------- ADMIN RESET ----------------
+
+@app.post("/admin/reset-everything")
+def reset_everything():
+    admin_key = os.environ.get("RESET_ADMIN_KEY")
+
+    # Do not allow the reset if no admin key is configured.
+    if not admin_key:
+        return jsonify({
+            "error": "RESET_ADMIN_KEY is not configured on the server."
+        }), 503
+
+    supplied_key = request.headers.get("X-Admin-Key", "")
+
+    if not supplied_key or not secrets.compare_digest(
+        supplied_key, admin_key
+    ):
+        return jsonify({"error": "Invalid admin key."}), 403
+
+    # Save avatar paths so their files can also be removed.
+    with get_db() as db:
+        avatars = db.execute(
+            "SELECT avatar FROM users WHERE avatar IS NOT NULL"
+        ).fetchall()
+
+        # Foreign-key cascades delete messages, groups,
+        # group memberships, and group messages.
+        db.execute("DELETE FROM users")
+
+        # Reset the auto-increment counters.
+        db.execute("""
+            DELETE FROM sqlite_sequence
+            WHERE name IN (
+                'users', 'messages', 'groups',
+                'group_members', 'group_messages'
+            )
+        """)
+
+    # Remove uploaded profile pictures belonging to accounts.
+    for row in avatars:
+        avatar = row["avatar"] or ""
+
+        if avatar.startswith("/static/uploads/"):
+            filename = os.path.basename(avatar)
+            file_path = os.path.join(UPLOAD_FOLDER, filename)
+
+            if os.path.isfile(file_path):
+                try:
+                    os.remove(file_path)
+                except OSError:
+                    app.logger.warning(
+                        "Could not remove profile picture: %s",
+                        filename
+                    )
+
+    return jsonify({
+        "success": True,
+        "message": "All accounts and their related data have been deleted."
+    }), 200
 
 
 # ---------------- PAGES ----------------

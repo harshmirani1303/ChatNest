@@ -4,6 +4,7 @@ import re
 import sqlite3
 import secrets
 import uuid
+
 from functools import wraps
 from datetime import datetime, timezone
 from contextlib import contextmanager
@@ -12,6 +13,7 @@ from flask import (
     Flask, render_template, request, redirect, url_for,
     session, flash, jsonify, abort
 )
+
 from flask_socketio import SocketIO, emit
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
@@ -79,6 +81,7 @@ def init_db():
             recipient_id INTEGER NOT NULL,
             body TEXT NOT NULL,
             created_at TEXT NOT NULL,
+            edited_at TEXT,
             FOREIGN KEY(sender_id) REFERENCES users(id) ON DELETE CASCADE,
             FOREIGN KEY(recipient_id) REFERENCES users(id) ON DELETE CASCADE
         );
@@ -106,6 +109,7 @@ def init_db():
             sender_id INTEGER NOT NULL,
             body TEXT NOT NULL,
             created_at TEXT NOT NULL,
+            edited_at TEXT,
             FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE,
             FOREIGN KEY(sender_id) REFERENCES users(id) ON DELETE CASCADE
         );
@@ -117,16 +121,52 @@ def init_db():
         ON group_messages(group_id, id);
         """)
 
+        # Existing database migrations.
+
         columns = {
             row["name"]
-            for row in db.execute("PRAGMA table_info(users)").fetchall()
+            for row in db.execute(
+                "PRAGMA table_info(users)"
+            ).fetchall()
         }
 
         if "status" not in columns:
-            db.execute("ALTER TABLE users ADD COLUMN status TEXT DEFAULT ''")
+            db.execute(
+                "ALTER TABLE users ADD COLUMN status TEXT DEFAULT ''"
+            )
 
         if "avatar" not in columns:
-            db.execute("ALTER TABLE users ADD COLUMN avatar TEXT DEFAULT ''")
+            db.execute(
+                "ALTER TABLE users ADD COLUMN avatar TEXT DEFAULT ''"
+            )
+
+        # Private message editing migration.
+
+        message_columns = {
+            row["name"]
+            for row in db.execute(
+                "PRAGMA table_info(messages)"
+            ).fetchall()
+        }
+
+        if "edited_at" not in message_columns:
+            db.execute(
+                "ALTER TABLE messages ADD COLUMN edited_at TEXT"
+            )
+
+        # Group message editing migration.
+
+        group_message_columns = {
+            row["name"]
+            for row in db.execute(
+                "PRAGMA table_info(group_messages)"
+            ).fetchall()
+        }
+
+        if "edited_at" not in group_message_columns:
+            db.execute(
+                "ALTER TABLE group_messages ADD COLUMN edited_at TEXT"
+            )
 
 
 init_db()
@@ -142,7 +182,8 @@ def current_user():
 
     with get_db() as db:
         return db.execute(
-            "SELECT * FROM users WHERE id = ?", (user_id,)
+            "SELECT * FROM users WHERE id = ?",
+            (user_id,)
         ).fetchone()
 
 
@@ -151,7 +192,9 @@ def login_required(func):
     def wrapper(*args, **kwargs):
         if not current_user():
             if request.path.startswith("/api/"):
-                return jsonify({"error": "Please sign in again."}), 401
+                return jsonify({
+                    "error": "Please sign in again."
+                }), 401
 
             return redirect(url_for("login"))
 
@@ -177,8 +220,6 @@ def inject_csrf():
 
 @app.before_request
 def protect_posts():
-    # The reset route uses its own private admin-key check.
-    # It does not use the normal browser CSRF token.
     if request.path == "/admin/reset-everything":
         return
 
@@ -232,7 +273,8 @@ def is_group_member(db, group_id, user_id):
 
 def group_data(db, group_id, user_id):
     group = db.execute(
-        "SELECT * FROM groups WHERE id = ?", (group_id,)
+        "SELECT * FROM groups WHERE id = ?",
+        (group_id,)
     ).fetchone()
 
     if not group or not is_group_member(db, group_id, user_id):
@@ -276,7 +318,6 @@ def notify_group_members(group_id):
 def reset_everything():
     admin_key = os.environ.get("RESET_ADMIN_KEY")
 
-    # Do not allow the reset if no admin key is configured.
     if not admin_key:
         return jsonify({
             "error": "RESET_ADMIN_KEY is not configured on the server."
@@ -289,17 +330,13 @@ def reset_everything():
     ):
         return jsonify({"error": "Invalid admin key."}), 403
 
-    # Save avatar paths so their files can also be removed.
     with get_db() as db:
         avatars = db.execute(
             "SELECT avatar FROM users WHERE avatar IS NOT NULL"
         ).fetchall()
 
-        # Foreign-key cascades delete messages, groups,
-        # group memberships, and group messages.
         db.execute("DELETE FROM users")
 
-        # Reset the auto-increment counters.
         db.execute("""
             DELETE FROM sqlite_sequence
             WHERE name IN (
@@ -308,7 +345,6 @@ def reset_everything():
             )
         """)
 
-    # Remove uploaded profile pictures belonging to accounts.
     for row in avatars:
         avatar = row["avatar"] or ""
 
@@ -335,7 +371,9 @@ def reset_everything():
 
 @app.route("/")
 def home():
-    return redirect(url_for("chat" if current_user() else "login"))
+    return redirect(
+        url_for("chat" if current_user() else "login")
+    )
 
 
 @app.route("/register", methods=["GET", "POST"])
@@ -363,7 +401,10 @@ def register():
             return render_template("register.html")
 
         if len(password) < 8:
-            flash("Password must be at least 8 characters.", "error")
+            flash(
+                "Password must be at least 8 characters.",
+                "error"
+            )
             return render_template("register.html")
 
         try:
@@ -379,7 +420,11 @@ def register():
                     now()
                 ))
 
-            flash("Account created! You can now sign in.", "success")
+            flash(
+                "Account created! You can now sign in.",
+                "success"
+            )
+
             return redirect(url_for("login"))
 
         except sqlite3.IntegrityError:
@@ -399,11 +444,14 @@ def login():
 
         with get_db() as db:
             user = db.execute(
-                "SELECT * FROM users WHERE username = ? COLLATE NOCASE",
+                """SELECT * FROM users
+                   WHERE username = ? COLLATE NOCASE""",
                 (username,)
             ).fetchone()
 
-        if user and check_password_hash(user["password_hash"], password):
+        if user and check_password_hash(
+            user["password_hash"], password
+        ):
             session.clear()
             session["user_id"] = user["id"]
             csrf_token()
@@ -459,7 +507,11 @@ def search_users():
                   AND (username LIKE ? OR display_name LIKE ?)
                 ORDER BY display_name COLLATE NOCASE
                 LIMIT 30
-            """, (me["id"], f"%{query}%", f"%{query}%")).fetchall()
+            """, (
+                me["id"],
+                f"%{query}%",
+                f"%{query}%"
+            )).fetchall()
         else:
             rows = db.execute("""
                 SELECT id, username, display_name, status, avatar
@@ -479,28 +531,177 @@ def get_messages(other_id):
     me = current_user()
 
     if other_id == me["id"]:
-        return jsonify({"error": "Invalid conversation."}), 400
+        return jsonify({
+            "error": "Invalid conversation."
+        }), 400
 
     with get_db() as db:
         other = db.execute(
-            "SELECT id FROM users WHERE id = ?", (other_id,)
+            "SELECT id FROM users WHERE id = ?",
+            (other_id,)
         ).fetchone()
 
         if not other:
-            return jsonify({"error": "User not found."}), 404
+            return jsonify({
+                "error": "User not found."
+            }), 404
 
         rows = db.execute("""
-            SELECT m.id, m.sender_id, m.recipient_id, m.body, m.created_at,
-                   u.display_name, u.username, u.avatar
+            SELECT
+                m.id,
+                m.sender_id,
+                m.recipient_id,
+                m.body,
+                m.created_at,
+                m.edited_at,
+                u.display_name,
+                u.username,
+                u.avatar
             FROM messages m
             JOIN users u ON u.id = m.sender_id
             WHERE (m.sender_id = ? AND m.recipient_id = ?)
                OR (m.sender_id = ? AND m.recipient_id = ?)
             ORDER BY m.id ASC
             LIMIT 500
-        """, (me["id"], other_id, other_id, me["id"])).fetchall()
+        """, (
+            me["id"],
+            other_id,
+            other_id,
+            me["id"]
+        )).fetchall()
 
     return jsonify([dict(row) for row in rows])
+
+
+# ---------------- PRIVATE MESSAGE EDIT ----------------
+
+@app.patch("/api/messages/<int:message_id>")
+@login_required
+def edit_message(message_id):
+    me = current_user()
+    data = request.get_json(silent=True) or {}
+
+    body = str(data.get("body", "")).strip()
+
+    if not body:
+        return jsonify({
+            "error": "Message cannot be empty."
+        }), 400
+
+    if len(body) > 4000:
+        return jsonify({
+            "error": "Message cannot exceed 4000 characters."
+        }), 400
+
+    edited_at = now()
+
+    with get_db() as db:
+        message = db.execute("""
+            SELECT *
+            FROM messages
+            WHERE id = ?
+        """, (message_id,)).fetchone()
+
+        if not message:
+            return jsonify({
+                "error": "Message not found."
+            }), 404
+
+        if message["sender_id"] != me["id"]:
+            return jsonify({
+                "error": "You can only edit your own messages."
+            }), 403
+
+        db.execute("""
+            UPDATE messages
+            SET body = ?, edited_at = ?
+            WHERE id = ?
+        """, (
+            body,
+            edited_at,
+            message_id
+        ))
+
+        updated_message = {
+            "id": message_id,
+            "sender_id": message["sender_id"],
+            "recipient_id": message["recipient_id"],
+            "body": body,
+            "edited_at": edited_at
+        }
+
+        sender_id = message["sender_id"]
+        recipient_id = message["recipient_id"]
+
+    socketio.emit(
+        "message_edited",
+        updated_message,
+        room=f"user_{sender_id}"
+    )
+
+    socketio.emit(
+        "message_edited",
+        updated_message,
+        room=f"user_{recipient_id}"
+    )
+
+    return jsonify({
+        "success": True,
+        "message": updated_message
+    })
+
+
+# ---------------- PRIVATE MESSAGE DELETE ----------------
+
+@app.delete("/api/messages/<int:message_id>")
+@login_required
+def delete_message(message_id):
+    me = current_user()
+
+    with get_db() as db:
+        message = db.execute("""
+            SELECT *
+            FROM messages
+            WHERE id = ?
+        """, (message_id,)).fetchone()
+
+        if not message:
+            return jsonify({
+                "error": "Message not found."
+            }), 404
+
+        if message["sender_id"] != me["id"]:
+            return jsonify({
+                "error": "You can only delete your own messages."
+            }), 403
+
+        sender_id = message["sender_id"]
+        recipient_id = message["recipient_id"]
+
+        db.execute(
+            "DELETE FROM messages WHERE id = ?",
+            (message_id,)
+        )
+
+    deleted_message = {
+        "id": message_id
+    }
+
+    socketio.emit(
+        "message_deleted",
+        deleted_message,
+        room=f"user_{sender_id}"
+    )
+
+    socketio.emit(
+        "message_deleted",
+        deleted_message,
+        room=f"user_{recipient_id}"
+    )
+
+    return jsonify({
+        "success": True
+    })
 
 
 # ---------------- GROUPS ----------------
@@ -517,7 +718,9 @@ def get_groups():
             FROM groups g
             JOIN group_members gm ON gm.group_id = g.id
             WHERE g.id IN (
-                SELECT group_id FROM group_members WHERE user_id = ?
+                SELECT group_id
+                FROM group_members
+                WHERE user_id = ?
             )
             GROUP BY g.id
             ORDER BY g.id DESC
@@ -541,19 +744,26 @@ def create_group():
         }), 400
 
     if not isinstance(member_ids, list):
-        return jsonify({"error": "Invalid member list."}), 400
+        return jsonify({
+            "error": "Invalid member list."
+        }), 400
 
     try:
         member_ids = list({
-            int(value) for value in member_ids
+            int(value)
+            for value in member_ids
             if int(value) != me["id"]
         })
     except (ValueError, TypeError):
-        return jsonify({"error": "Invalid member selected."}), 400
+        return jsonify({
+            "error": "Invalid member selected."
+        }), 400
 
     with get_db() as db:
         if member_ids:
-            placeholders = ",".join("?" for _ in member_ids)
+            placeholders = ",".join(
+                "?" for _ in member_ids
+            )
 
             found = db.execute(
                 f"SELECT id FROM users WHERE id IN ({placeholders})",
@@ -568,19 +778,33 @@ def create_group():
         cursor = db.execute("""
             INSERT INTO groups (name, owner_id, created_at)
             VALUES (?, ?, ?)
-        """, (name, me["id"], now()))
+        """, (
+            name,
+            me["id"],
+            now()
+        ))
 
         group_id = cursor.lastrowid
 
         for member_id in [me["id"]] + member_ids:
             db.execute("""
-                INSERT INTO group_members (group_id, user_id, joined_at)
+                INSERT INTO group_members
+                (group_id, user_id, joined_at)
                 VALUES (?, ?, ?)
-            """, (group_id, member_id, now()))
+            """, (
+                group_id,
+                member_id,
+                now()
+            ))
 
-        result = group_data(db, group_id, me["id"])
+        result = group_data(
+            db,
+            group_id,
+            me["id"]
+        )
 
     notify_group_members(group_id)
+
     return jsonify(result), 201
 
 
@@ -590,10 +814,16 @@ def get_group(group_id):
     me = current_user()
 
     with get_db() as db:
-        result = group_data(db, group_id, me["id"])
+        result = group_data(
+            db,
+            group_id,
+            me["id"]
+        )
 
     if not result:
-        return jsonify({"error": "Group not found."}), 404
+        return jsonify({
+            "error": "Group not found."
+        }), 404
 
     return jsonify(result)
 
@@ -604,12 +834,26 @@ def get_group_messages(group_id):
     me = current_user()
 
     with get_db() as db:
-        if not is_group_member(db, group_id, me["id"]):
-            return jsonify({"error": "Group not found."}), 404
+        if not is_group_member(
+            db,
+            group_id,
+            me["id"]
+        ):
+            return jsonify({
+                "error": "Group not found."
+            }), 404
 
         rows = db.execute("""
-            SELECT gm.id, gm.group_id, gm.sender_id, gm.body, gm.created_at,
-                   u.display_name, u.username, u.avatar
+            SELECT
+                gm.id,
+                gm.group_id,
+                gm.sender_id,
+                gm.body,
+                gm.created_at,
+                gm.edited_at,
+                u.display_name,
+                u.username,
+                u.avatar
             FROM group_messages gm
             JOIN users u ON u.id = gm.sender_id
             WHERE gm.group_id = ?
@@ -620,11 +864,164 @@ def get_group_messages(group_id):
     return jsonify([dict(row) for row in rows])
 
 
+# ---------------- GROUP MESSAGE EDIT ----------------
+
+@app.patch("/api/group-messages/<int:message_id>")
+@login_required
+def edit_group_message(message_id):
+    me = current_user()
+    data = request.get_json(silent=True) or {}
+
+    body = str(data.get("body", "")).strip()
+
+    if not body:
+        return jsonify({
+            "error": "Message cannot be empty."
+        }), 400
+
+    if len(body) > 4000:
+        return jsonify({
+            "error": "Message cannot exceed 4000 characters."
+        }), 400
+
+    edited_at = now()
+
+    with get_db() as db:
+        message = db.execute("""
+            SELECT *
+            FROM group_messages
+            WHERE id = ?
+        """, (message_id,)).fetchone()
+
+        if not message:
+            return jsonify({
+                "error": "Message not found."
+            }), 404
+
+        if message["sender_id"] != me["id"]:
+            return jsonify({
+                "error": "You can only edit your own messages."
+            }), 403
+
+        group_id = message["group_id"]
+
+        if not is_group_member(
+            db,
+            group_id,
+            me["id"]
+        ):
+            return jsonify({
+                "error": "Group not found."
+            }), 404
+
+        db.execute("""
+            UPDATE group_messages
+            SET body = ?, edited_at = ?
+            WHERE id = ?
+        """, (
+            body,
+            edited_at,
+            message_id
+        ))
+
+        updated_message = {
+            "id": message_id,
+            "group_id": group_id,
+            "sender_id": message["sender_id"],
+            "body": body,
+            "edited_at": edited_at
+        }
+
+        members = db.execute("""
+            SELECT user_id
+            FROM group_members
+            WHERE group_id = ?
+        """, (group_id,)).fetchall()
+
+    for member in members:
+        socketio.emit(
+            "group_message_edited",
+            updated_message,
+            room=f"user_{member['user_id']}"
+        )
+
+    return jsonify({
+        "success": True,
+        "message": updated_message
+    })
+
+
+# ---------------- GROUP MESSAGE DELETE ----------------
+
+@app.delete("/api/group-messages/<int:message_id>")
+@login_required
+def delete_group_message(message_id):
+    me = current_user()
+
+    with get_db() as db:
+        message = db.execute("""
+            SELECT *
+            FROM group_messages
+            WHERE id = ?
+        """, (message_id,)).fetchone()
+
+        if not message:
+            return jsonify({
+                "error": "Message not found."
+            }), 404
+
+        if message["sender_id"] != me["id"]:
+            return jsonify({
+                "error": "You can only delete your own messages."
+            }), 403
+
+        group_id = message["group_id"]
+
+        if not is_group_member(
+            db,
+            group_id,
+            me["id"]
+        ):
+            return jsonify({
+                "error": "Group not found."
+            }), 404
+
+        db.execute(
+            "DELETE FROM group_messages WHERE id = ?",
+            (message_id,)
+        )
+
+        members = db.execute("""
+            SELECT user_id
+            FROM group_members
+            WHERE group_id = ?
+        """, (group_id,)).fetchall()
+
+    deleted_message = {
+        "id": message_id,
+        "group_id": group_id
+    }
+
+    for member in members:
+        socketio.emit(
+            "group_message_deleted",
+            deleted_message,
+            room=f"user_{member['user_id']}"
+        )
+
+    return jsonify({
+        "success": True
+    })
+
+
+# ---------------- GROUP SETTINGS ----------------
+
 @app.post("/api/groups/<int:group_id>/settings")
 @login_required
 def update_group_settings(group_id):
     me = current_user()
     data = request.get_json(silent=True) or {}
+
     name = str(data.get("name", "")).strip()
 
     if not name or len(name) > 50:
@@ -634,11 +1031,18 @@ def update_group_settings(group_id):
 
     with get_db() as db:
         group = db.execute(
-            "SELECT * FROM groups WHERE id = ?", (group_id,)
+            "SELECT * FROM groups WHERE id = ?",
+            (group_id,)
         ).fetchone()
 
-        if not group or not is_group_member(db, group_id, me["id"]):
-            return jsonify({"error": "Group not found."}), 404
+        if not group or not is_group_member(
+            db,
+            group_id,
+            me["id"]
+        ):
+            return jsonify({
+                "error": "Group not found."
+            }), 404
 
         if group["owner_id"] != me["id"]:
             return jsonify({
@@ -651,7 +1055,11 @@ def update_group_settings(group_id):
         )
 
     notify_group_members(group_id)
-    return jsonify({"success": True, "name": name})
+
+    return jsonify({
+        "success": True,
+        "name": name
+    })
 
 
 @app.post("/api/groups/<int:group_id>/members")
@@ -659,23 +1067,38 @@ def update_group_settings(group_id):
 def add_group_members(group_id):
     me = current_user()
     data = request.get_json(silent=True) or {}
+
     member_ids = data.get("member_ids", [])
 
     if not isinstance(member_ids, list):
-        return jsonify({"error": "Invalid member list."}), 400
+        return jsonify({
+            "error": "Invalid member list."
+        }), 400
 
     try:
-        member_ids = list({int(value) for value in member_ids})
+        member_ids = list({
+            int(value)
+            for value in member_ids
+        })
     except (ValueError, TypeError):
-        return jsonify({"error": "Invalid member selected."}), 400
+        return jsonify({
+            "error": "Invalid member selected."
+        }), 400
 
     with get_db() as db:
         group = db.execute(
-            "SELECT * FROM groups WHERE id = ?", (group_id,)
+            "SELECT * FROM groups WHERE id = ?",
+            (group_id,)
         ).fetchone()
 
-        if not group or not is_group_member(db, group_id, me["id"]):
-            return jsonify({"error": "Group not found."}), 404
+        if not group or not is_group_member(
+            db,
+            group_id,
+            me["id"]
+        ):
+            return jsonify({
+                "error": "Group not found."
+            }), 404
 
         if group["owner_id"] != me["id"]:
             return jsonify({
@@ -684,7 +1107,8 @@ def add_group_members(group_id):
 
         for member_id in member_ids:
             if not db.execute(
-                "SELECT id FROM users WHERE id = ?", (member_id,)
+                "SELECT id FROM users WHERE id = ?",
+                (member_id,)
             ).fetchone():
                 return jsonify({
                     "error": "A selected user does not exist."
@@ -694,10 +1118,17 @@ def add_group_members(group_id):
                 INSERT OR IGNORE INTO group_members
                 (group_id, user_id, joined_at)
                 VALUES (?, ?, ?)
-            """, (group_id, member_id, now()))
+            """, (
+                group_id,
+                member_id,
+                now()
+            ))
 
     notify_group_members(group_id)
-    return jsonify({"success": True})
+
+    return jsonify({
+        "success": True
+    })
 
 
 @app.post("/api/groups/<int:group_id>/leave")
@@ -707,21 +1138,31 @@ def leave_group(group_id):
 
     with get_db() as db:
         group = db.execute(
-            "SELECT * FROM groups WHERE id = ?", (group_id,)
+            "SELECT * FROM groups WHERE id = ?",
+            (group_id,)
         ).fetchone()
 
-        if not group or not is_group_member(db, group_id, me["id"]):
-            return jsonify({"error": "Group not found."}), 404
+        if not group or not is_group_member(
+            db,
+            group_id,
+            me["id"]
+        ):
+            return jsonify({
+                "error": "Group not found."
+            }), 404
 
         if group["owner_id"] == me["id"]:
             return jsonify({
                 "error": "The group owner must delete the group."
             }), 400
 
-        db.execute(
-            "DELETE FROM group_members WHERE group_id = ? AND user_id = ?",
-            (group_id, me["id"])
-        )
+        db.execute("""
+            DELETE FROM group_members
+            WHERE group_id = ? AND user_id = ?
+        """, (
+            group_id,
+            me["id"]
+        ))
 
     socketio.emit(
         "group_updated",
@@ -730,7 +1171,10 @@ def leave_group(group_id):
     )
 
     notify_group_members(group_id)
-    return jsonify({"success": True})
+
+    return jsonify({
+        "success": True
+    })
 
 
 @app.delete("/api/groups/<int:group_id>")
@@ -740,11 +1184,18 @@ def delete_group(group_id):
 
     with get_db() as db:
         group = db.execute(
-            "SELECT * FROM groups WHERE id = ?", (group_id,)
+            "SELECT * FROM groups WHERE id = ?",
+            (group_id,)
         ).fetchone()
 
-        if not group or not is_group_member(db, group_id, me["id"]):
-            return jsonify({"error": "Group not found."}), 404
+        if not group or not is_group_member(
+            db,
+            group_id,
+            me["id"]
+        ):
+            return jsonify({
+                "error": "Group not found."
+            }), 404
 
         if group["owner_id"] != me["id"]:
             return jsonify({
@@ -756,7 +1207,10 @@ def delete_group(group_id):
             (group_id,)
         ).fetchall()
 
-        db.execute("DELETE FROM groups WHERE id = ?", (group_id,))
+        db.execute(
+            "DELETE FROM groups WHERE id = ?",
+            (group_id,)
+        )
 
     for member in members:
         socketio.emit(
@@ -765,7 +1219,9 @@ def delete_group(group_id):
             room=f"user_{member['user_id']}"
         )
 
-    return jsonify({"success": True})
+    return jsonify({
+        "success": True
+    })
 
 
 # ---------------- PROFILE ----------------
@@ -808,16 +1264,28 @@ def update_profile():
         extension = filename.rsplit(".", 1)[1].lower()
         new_filename = f"{uuid.uuid4().hex}.{extension}"
 
-        image.save(os.path.join(UPLOAD_FOLDER, new_filename))
+        image.save(
+            os.path.join(UPLOAD_FOLDER, new_filename)
+        )
+
         avatar_url = f"/static/uploads/{new_filename}"
 
     try:
         with get_db() as db:
             db.execute("""
                 UPDATE users
-                SET username = ?, display_name = ?, status = ?, avatar = ?
+                SET username = ?,
+                    display_name = ?,
+                    status = ?,
+                    avatar = ?
                 WHERE id = ?
-            """, (username, display_name, status, avatar_url, me["id"]))
+            """, (
+                username,
+                display_name,
+                status,
+                avatar_url,
+                me["id"]
+            ))
 
     except sqlite3.IntegrityError:
         return jsonify({
@@ -846,10 +1314,15 @@ def socket_connect():
         return False
 
     from flask_socketio import join_room
+
     join_room(f"user_{me['id']}")
 
-    emit("connected", {"user_id": me["id"]})
+    emit("connected", {
+        "user_id": me["id"]
+    })
 
+
+# ---------------- SEND PRIVATE MESSAGE ----------------
 
 @socketio.on("send_message")
 def socket_send_message(data):
@@ -865,12 +1338,17 @@ def socket_send_message(data):
 
     body = str(data.get("body", "")).strip()
 
-    if not body or len(body) > 4000 or recipient_id == me["id"]:
+    if (
+        not body
+        or len(body) > 4000
+        or recipient_id == me["id"]
+    ):
         return
 
     with get_db() as db:
         recipient = db.execute(
-            "SELECT id FROM users WHERE id = ?", (recipient_id,)
+            "SELECT id FROM users WHERE id = ?",
+            (recipient_id,)
         ).fetchone()
 
         if not recipient:
@@ -882,7 +1360,12 @@ def socket_send_message(data):
             INSERT INTO messages
             (sender_id, recipient_id, body, created_at)
             VALUES (?, ?, ?, ?)
-        """, (me["id"], recipient_id, body, created_at))
+        """, (
+            me["id"],
+            recipient_id,
+            body,
+            created_at
+        ))
 
         message = {
             "id": cursor.lastrowid,
@@ -890,14 +1373,26 @@ def socket_send_message(data):
             "recipient_id": recipient_id,
             "body": body,
             "created_at": created_at,
+            "edited_at": None,
             "display_name": me["display_name"],
             "username": me["username"],
             "avatar": me["avatar"] or ""
         }
 
-    socketio.emit("new_message", message, room=f"user_{recipient_id}")
-    socketio.emit("new_message", message, room=f"user_{me['id']}")
+    socketio.emit(
+        "new_message",
+        message,
+        room=f"user_{recipient_id}"
+    )
 
+    socketio.emit(
+        "new_message",
+        message,
+        room=f"user_{me['id']}"
+    )
+
+
+# ---------------- SEND GROUP MESSAGE ----------------
 
 @socketio.on("send_group_message")
 def socket_send_group_message(data):
@@ -917,7 +1412,11 @@ def socket_send_group_message(data):
         return
 
     with get_db() as db:
-        if not is_group_member(db, group_id, me["id"]):
+        if not is_group_member(
+            db,
+            group_id,
+            me["id"]
+        ):
             return
 
         created_at = now()
@@ -926,7 +1425,12 @@ def socket_send_group_message(data):
             INSERT INTO group_messages
             (group_id, sender_id, body, created_at)
             VALUES (?, ?, ?, ?)
-        """, (group_id, me["id"], body, created_at))
+        """, (
+            group_id,
+            me["id"],
+            body,
+            created_at
+        ))
 
         message = {
             "id": cursor.lastrowid,
@@ -934,6 +1438,7 @@ def socket_send_group_message(data):
             "sender_id": me["id"],
             "body": body,
             "created_at": created_at,
+            "edited_at": None,
             "display_name": me["display_name"],
             "username": me["username"],
             "avatar": me["avatar"] or ""
@@ -952,6 +1457,8 @@ def socket_send_group_message(data):
         )
 
 
+# ---------------- TYPING ----------------
+
 @socketio.on("typing")
 def socket_typing(data):
     me = current_user()
@@ -969,16 +1476,21 @@ def socket_typing(data):
 
     with get_db() as db:
         exists = db.execute(
-            "SELECT id FROM users WHERE id = ?", (recipient_id,)
+            "SELECT id FROM users WHERE id = ?",
+            (recipient_id,)
         ).fetchone()
 
     if not exists:
         return
 
-    socketio.emit("typing", {
-        "user_id": me["id"],
-        "display_name": me["display_name"]
-    }, room=f"user_{recipient_id}")
+    socketio.emit(
+        "typing",
+        {
+            "user_id": me["id"],
+            "display_name": me["display_name"]
+        },
+        room=f"user_{recipient_id}"
+    )
 
 
 @socketio.on("group_typing")
@@ -994,7 +1506,11 @@ def socket_group_typing(data):
         return
 
     with get_db() as db:
-        if not is_group_member(db, group_id, me["id"]):
+        if not is_group_member(
+            db,
+            group_id,
+            me["id"]
+        ):
             return
 
         members = db.execute(
@@ -1016,6 +1532,8 @@ def socket_group_typing(data):
                 room=f"user_{member['user_id']}"
             )
 
+
+# ---------------- RUN APPLICATION ----------------
 
 if __name__ == "__main__":
     socketio.run(
